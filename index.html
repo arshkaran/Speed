@@ -8,16 +8,21 @@
 <meta name="theme-color" content="#000000">
 <title>Speed</title>
 <style>
-html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-system,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-system,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
 #wrap{position:fixed;inset:0;display:grid;place-items:center}
 svg{width:min(86vw,86vh);height:min(86vw,86vh)}
-#ring{transition:stroke-dashoffset .4s linear}
 #num{position:absolute;text-align:center}
 #v{font-size:min(28vw,28vh);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
-#u{font-size:min(5vw,5vh);opacity:.6;margin-top:6px}
+#sub{font-size:min(6vw,6vh);opacity:.7;margin-top:8px;font-variant-numeric:tabular-nums;min-height:1.2em}
 #msg{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:14px;opacity:.5}
 #toast{position:fixed;top:calc(40px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(255,255,255,.12);padding:14px 22px;border-radius:14px;font-size:18px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
 #toast.show{opacity:1}
+#menu{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;place-items:center}
+#menu.show{display:grid}
+#menu div{display:grid;gap:12px;width:min(80vw,320px)}
+#menu p{margin:0 0 6px;text-align:center;opacity:.6}
+#menu button{background:#111;color:#fff;border:1px solid #333;border-radius:14px;padding:18px;font-size:18px}
+#menu button.on{border-color:#fff}
 #start{position:fixed;inset:0;background:#000;border:0;color:#fff;font-size:22px}
 </style>
 </head>
@@ -28,26 +33,102 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
     <circle id="ring" cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-width="3"
       stroke-linecap="round" transform="rotate(-90 100 100)"/>
   </svg>
-  <div id="num"><div id="v">0</div></div>
+  <div id="num"><div id="v">0</div><div id="sub"></div></div>
 </div>
 <div id="msg"></div>
 <div id="toast"></div>
+<div id="menu">
+  <div>
+    <p>Mode</p>
+    <button id="mDefault" class="on">Default</button>
+    <button id="mSprint">0-100 timer</button>
+    <button id="mClose">Close</button>
+  </div>
+</div>
 <button id="start">Tap to start</button>
 <script>
 var MAXES = [60, 120, 200];
 var maxIndex = 2;
+var mode = "default";
 var ring = document.getElementById("ring");
 var C = 2 * Math.PI * 90;
 ring.style.strokeDasharray = C;
 ring.style.strokeDashoffset = C;
-var speed = 0;
+
+var realSpeed = 0;   // speed from GPS (km/h)
+var shown = 0;       // number on screen, moves 1 by 1
+var lastFrame = 0;
+var stepTime = 0;
 var toastTimer;
 
-function draw() {
-  var max = MAXES[maxIndex];
-  var part = Math.min(speed / max, 1);
-  ring.style.strokeDashoffset = C * (1 - part);
-  document.getElementById("v").textContent = Math.round(speed);
+// 0-100 timer
+var sprintState = "ready"; // ready, running, done
+var sprintStart = 0;
+var sprintResult = 0;
+var bestTime = 0;
+var prevSpeed = 0;
+var prevTime = 0;
+
+function toast(text) {
+  var t = document.getElementById("toast");
+  t.textContent = text;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1500);
+}
+
+// Smooth counter: always steps by 1, faster when the gap is bigger
+function frame(now) {
+  if (lastFrame == 0) lastFrame = now;
+  var dt = now - lastFrame;
+  lastFrame = now;
+  var target = Math.round(realSpeed);
+  var gap = Math.abs(target - shown);
+  if (gap > 0) {
+    var perStep = Math.max(25, Math.min(120, 600 / gap)); // ms per 1 km/h
+    stepTime += dt;
+    while (stepTime >= perStep && shown != target) {
+      shown += (target > shown) ? 1 : -1;
+      stepTime -= perStep;
+    }
+  } else {
+    stepTime = 0;
+  }
+  document.getElementById("v").textContent = shown;
+
+  var max = (mode == "sprint") ? 100 : MAXES[maxIndex];
+  ring.style.strokeDashoffset = C * (1 - Math.min(shown / max, 1));
+
+  if (mode == "sprint") {
+    var sub = document.getElementById("sub");
+    if (sprintState == "ready") {
+      sub.textContent = sprintResult ? "Last " + sprintResult.toFixed(1) + " s" : "Ready";
+    } else if (sprintState == "running") {
+      sub.textContent = ((Date.now() - sprintStart) / 1000).toFixed(1) + " s";
+    } else {
+      sub.textContent = sprintResult.toFixed(1) + " s" + (bestTime == sprintResult ? " best" : "");
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+function updateSprint(speed, time) {
+  if (sprintState == "ready" && prevSpeed < 1 && speed >= 1) {
+    // estimate the moment we left 0
+    sprintStart = prevTime + (time - prevTime) * ((1 - prevSpeed) / (speed - prevSpeed));
+    sprintState = "running";
+  } else if (sprintState == "running" && speed >= 100) {
+    var hit = prevTime + (time - prevTime) * ((100 - prevSpeed) / (speed - prevSpeed));
+    sprintResult = (hit - sprintStart) / 1000;
+    if (bestTime == 0 || sprintResult < bestTime) bestTime = sprintResult;
+    sprintState = "done";
+  } else if (sprintState == "running" && speed < 1) {
+    sprintState = "ready"; // stopped before 100, try again
+  } else if (sprintState == "done" && speed < 1) {
+    sprintState = "ready";
+  }
+  prevSpeed = speed;
+  prevTime = time;
 }
 
 document.getElementById("start").onclick = function () {
@@ -58,22 +139,49 @@ document.getElementById("start").onclick = function () {
   }
   navigator.geolocation.watchPosition(function (pos) {
     var s = pos.coords.speed; // metres per second
-    speed = (s == null || s < 0) ? 0 : s * 3.6;
+    realSpeed = (s == null || s < 0) ? 0 : s * 3.6;
     document.getElementById("msg").textContent = "";
-    draw();
+    if (mode == "sprint") updateSprint(realSpeed, pos.timestamp);
   }, function (err) {
     document.getElementById("msg").textContent = "Allow location to see speed";
   }, { enableHighAccuracy: true, maximumAge: 0 });
+  requestAnimationFrame(frame);
 };
 
-document.getElementById("wrap").onclick = function () {
-  maxIndex = (maxIndex + 1) % MAXES.length;
-  var t = document.getElementById("toast");
-  t.textContent = "Limit is now " + MAXES[maxIndex] + " km/h";
-  t.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1500);
-  draw();
+// Touch: 1 finger tap = change limit, 3 fingers = menu
+var maxFingers = 0;
+var wrap = document.getElementById("wrap");
+wrap.addEventListener("touchstart", function (e) {
+  maxFingers = Math.max(maxFingers, e.touches.length);
+  if (e.touches.length == 3) {
+    document.getElementById("menu").classList.add("show");
+  }
+  e.preventDefault();
+}, { passive: false });
+wrap.addEventListener("touchend", function (e) {
+  if (e.touches.length > 0) return;
+  if (maxFingers == 1 && mode == "default") {
+    maxIndex = (maxIndex + 1) % MAXES.length;
+    toast("Limit is now " + MAXES[maxIndex] + " km/h");
+  }
+  maxFingers = 0;
+});
+
+function setMode(m) {
+  mode = m;
+  document.getElementById("mDefault").className = (m == "default") ? "on" : "";
+  document.getElementById("mSprint").className = (m == "sprint") ? "on" : "";
+  document.getElementById("sub").textContent = "";
+  sprintState = "ready";
+  prevSpeed = realSpeed;
+  prevTime = Date.now();
+  document.getElementById("menu").classList.remove("show");
+  toast(m == "sprint" ? "0-100 mode: stop, then go" : "Default mode");
+}
+document.getElementById("mDefault").onclick = function () { setMode("default"); };
+document.getElementById("mSprint").onclick = function () { setMode("sprint"); };
+document.getElementById("mClose").onclick = function () {
+  document.getElementById("menu").classList.remove("show");
 };
 </script>
 </body>
