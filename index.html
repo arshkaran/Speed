@@ -63,6 +63,9 @@ var lastFrame = 0;
 var stepTime = 0;
 var toastTimer;
 var ringFrac = 0;
+var topSpeed = 0;
+var wakeLock = null;
+var touchStartTime = 0;
 
 // 0-100 timer
 var sprintState = "ready"; // ready, running, done
@@ -103,6 +106,7 @@ function frame(now) {
 
   if (mode != "sprint") {
     big.textContent = shown;
+    sub.textContent = topSpeed > 0 ? "Top " + topSpeed : "";
     goal = Math.min(realSpeed / MAXES[maxIndex], 1);
   } else if (sprintState == "ready") {
     // big number = seconds, small line = what to do
@@ -154,17 +158,31 @@ document.getElementById("start").onclick = function () {
     var s = pos.coords.speed; // metres per second
     realSpeed = (s == null || s < 0) ? 0 : s * 3.6;
     document.getElementById("msg").textContent = "";
+    if (Math.round(realSpeed) > topSpeed) topSpeed = Math.round(realSpeed);
     if (mode == "sprint") updateSprint(realSpeed, pos.timestamp);
   }, function (err) {
     document.getElementById("msg").textContent = "Allow location to see speed";
   }, { enableHighAccuracy: true, maximumAge: 0 });
   requestAnimationFrame(frame);
+  keepScreenOn();
 };
+
+// Screen stays on while the app is open
+function keepScreenOn() {
+  if (!("wakeLock" in navigator)) return;
+  navigator.wakeLock.request("screen").then(function (lock) {
+    wakeLock = lock;
+  }).catch(function () {});
+}
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState == "visible") keepScreenOn();
+});
 
 // Touch: 1 finger tap = change limit, 3 fingers = menu
 var maxFingers = 0;
 var wrap = document.getElementById("wrap");
 wrap.addEventListener("touchstart", function (e) {
+  if (maxFingers == 0) touchStartTime = Date.now();
   maxFingers = Math.max(maxFingers, e.touches.length);
   if (e.touches.length == 3) {
     document.getElementById("menu").classList.add("show");
@@ -173,7 +191,11 @@ wrap.addEventListener("touchstart", function (e) {
 }, { passive: false });
 wrap.addEventListener("touchend", function (e) {
   if (e.touches.length > 0) return;
-  if (maxFingers == 1 && mode == "default") {
+  var held = Date.now() - touchStartTime;
+  if (maxFingers == 1 && mode == "default" && held > 800) {
+    topSpeed = 0;
+    toast("Top speed reset");
+  } else if (maxFingers == 1 && mode == "default") {
     maxIndex = (maxIndex + 1) % MAXES.length;
     toast("Limit is now " + MAXES[maxIndex] + " km/h");
   }
