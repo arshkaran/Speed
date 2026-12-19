@@ -62,6 +62,7 @@ var shown = 0;       // number on screen, moves 1 by 1
 var lastFrame = 0;
 var stepTime = 0;
 var toastTimer;
+var ringFrac = 0;
 
 // 0-100 timer
 var sprintState = "ready"; // ready, running, done
@@ -96,27 +97,31 @@ function frame(now) {
   } else {
     stepTime = 0;
   }
+  var goal = 0;
   var big = document.getElementById("v");
   var sub = document.getElementById("sub");
 
   if (mode != "sprint") {
     big.textContent = shown;
-    ring.style.strokeDashoffset = C * (1 - Math.min(shown / MAXES[maxIndex], 1));
+    goal = Math.min(realSpeed / MAXES[maxIndex], 1);
   } else if (sprintState == "ready") {
     // big number = seconds, small line = what to do
     big.textContent = "0.0";
     sub.textContent = sprintResult ? "Last " + sprintResult.toFixed(1) + " s" : "Ready";
-    ring.style.strokeDashoffset = C;
+    goal = 0;
   } else if (sprintState == "running") {
     big.textContent = ((Date.now() - sprintStart) / 1000).toFixed(1);
     sub.textContent = shown + " km/h";
-    ring.style.strokeDashoffset = C * (1 - Math.min(shown / target, 1));
+    goal = Math.min(realSpeed / target, 1);
   } else {
     // done: freeze on the result
     big.textContent = sprintResult.toFixed(1);
     sub.textContent = (bestTime == sprintResult) ? "Best!" : "Best " + bestTime.toFixed(1) + " s";
-    ring.style.strokeDashoffset = 0;
+    goal = 1;
   }
+  // ring glides smoothly toward its goal instead of jumping
+  ringFrac += (goal - ringFrac) * Math.min(1, dt / 250);
+  ring.style.strokeDashoffset = C * (1 - ringFrac);
   requestAnimationFrame(frame);
 }
 
