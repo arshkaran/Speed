@@ -16,6 +16,8 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
 #v{font-size:min(28vw,28vh);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 #u{font-size:min(5vw,5vh);opacity:.6;margin-top:6px}
 #msg{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:14px;opacity:.5}
+#toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(255,255,255,.12);padding:14px 22px;border-radius:14px;font-size:18px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+#toast.show{opacity:1}
 #start{position:fixed;inset:0;background:#000;border:0;color:#fff;font-size:22px}
 </style>
 </head>
@@ -28,7 +30,8 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
   </svg>
   <div id="num"><div id="v">0</div></div>
 </div>
-<div id="msg">Tap to change max: 200 km/h</div>
+<div id="msg"></div>
+<div id="toast"></div>
 <button id="start">Tap to start</button>
 <script>
 var MAXES = [60, 120, 200];
@@ -38,6 +41,7 @@ var C = 2 * Math.PI * 90;
 ring.style.strokeDasharray = C;
 ring.style.strokeDashoffset = C;
 var speed = 0;
+var toastTimer;
 
 function draw() {
   var max = MAXES[maxIndex];
@@ -55,7 +59,7 @@ document.getElementById("start").onclick = function () {
   navigator.geolocation.watchPosition(function (pos) {
     var s = pos.coords.speed; // metres per second
     speed = (s == null || s < 0) ? 0 : s * 3.6;
-    document.getElementById("msg").textContent = "Tap to change max: " + MAXES[maxIndex] + " km/h";
+    document.getElementById("msg").textContent = "";
     draw();
   }, function (err) {
     document.getElementById("msg").textContent = "Allow location to see speed";
@@ -64,7 +68,11 @@ document.getElementById("start").onclick = function () {
 
 document.getElementById("wrap").onclick = function () {
   maxIndex = (maxIndex + 1) % MAXES.length;
-  document.getElementById("msg").textContent = "Tap to change max: " + MAXES[maxIndex] + " km/h";
+  var t = document.getElementById("toast");
+  t.textContent = "Limit is now " + MAXES[maxIndex] + " km/h";
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1500);
   draw();
 };
 </script>
