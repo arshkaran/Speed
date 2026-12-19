@@ -41,6 +41,7 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
   <div>
     <p>Mode</p>
     <button id="mDefault" class="on">Default</button>
+    <button id="mSprint50">0-50 timer</button>
     <button id="mSprint">0-100 timer</button>
     <button id="mClose">Close</button>
   </div>
@@ -50,6 +51,7 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
 var MAXES = [60, 120, 200];
 var maxIndex = 2;
 var mode = "default";
+var target = 100; // 50 or 100 in timer mode
 var ring = document.getElementById("ring");
 var C = 2 * Math.PI * 90;
 ring.style.strokeDasharray = C;
@@ -96,7 +98,7 @@ function frame(now) {
   }
   document.getElementById("v").textContent = shown;
 
-  var max = (mode == "sprint") ? 100 : MAXES[maxIndex];
+  var max = (mode == "sprint") ? target : MAXES[maxIndex];
   ring.style.strokeDashoffset = C * (1 - Math.min(shown / max, 1));
 
   if (mode == "sprint") {
@@ -117,8 +119,8 @@ function updateSprint(speed, time) {
     // estimate the moment we left 0
     sprintStart = prevTime + (time - prevTime) * ((1 - prevSpeed) / (speed - prevSpeed));
     sprintState = "running";
-  } else if (sprintState == "running" && speed >= 100) {
-    var hit = prevTime + (time - prevTime) * ((100 - prevSpeed) / (speed - prevSpeed));
+  } else if (sprintState == "running" && speed >= target) {
+    var hit = prevTime + (time - prevTime) * ((target - prevSpeed) / (speed - prevSpeed));
     sprintResult = (hit - sprintStart) / 1000;
     if (bestTime == 0 || sprintResult < bestTime) bestTime = sprintResult;
     sprintState = "done";
@@ -167,19 +169,23 @@ wrap.addEventListener("touchend", function (e) {
   maxFingers = 0;
 });
 
-function setMode(m) {
+function setMode(m, t) {
+  if (t && t != target) { bestTime = 0; sprintResult = 0; }
+  if (t) target = t;
   mode = m;
   document.getElementById("mDefault").className = (m == "default") ? "on" : "";
-  document.getElementById("mSprint").className = (m == "sprint") ? "on" : "";
+  document.getElementById("mSprint").className = (m == "sprint" && target == 100) ? "on" : "";
+  document.getElementById("mSprint50").className = (m == "sprint" && target == 50) ? "on" : "";
   document.getElementById("sub").textContent = "";
   sprintState = "ready";
   prevSpeed = realSpeed;
   prevTime = Date.now();
   document.getElementById("menu").classList.remove("show");
-  toast(m == "sprint" ? "0-100 mode: stop, then go" : "Default mode");
+  toast(m == "sprint" ? "0-" + target + " mode: stop, then go" : "Default mode");
 }
 document.getElementById("mDefault").onclick = function () { setMode("default"); };
-document.getElementById("mSprint").onclick = function () { setMode("sprint"); };
+document.getElementById("mSprint").onclick = function () { setMode("sprint", 100); };
+document.getElementById("mSprint50").onclick = function () { setMode("sprint", 50); };
 document.getElementById("mClose").onclick = function () {
   document.getElementById("menu").classList.remove("show");
 };
