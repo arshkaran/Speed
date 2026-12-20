@@ -40,6 +40,10 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
     <defs><filter id="blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter></defs>
     <circle id="glow" cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-width="8"
       stroke-linecap="round" transform="rotate(-90 100 100)" filter="url(#blur)" opacity="0"/>
+    <circle id="pw" cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-width="4"
+      stroke-linecap="round" transform="rotate(90 100 100)" opacity="0"/>
+    <circle id="pg" cx="100" cy="100" r="90" fill="none" stroke="#2fdc5a" stroke-width="4"
+      stroke-linecap="round" transform="matrix(-1 0 0 1 200 0) rotate(90 100 100)" opacity="0"/>
     <circle id="ring" cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-width="3"
       stroke-linecap="round" transform="rotate(-90 100 100)"/>
   </svg>
@@ -54,6 +58,7 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
     <button id="mDefault" class="on">Default</button>
     <button id="mSprint50">0-50 timer</button>
     <button id="mSprint">0-100 timer</button>
+    <button id="mPower">Power meter</button>
     <button id="mLaunch">Launch control</button>
     <button id="mTest">Test drive: off</button>
     <button id="mClose">Close</button>
@@ -69,6 +74,12 @@ var C = 2 * Math.PI * 90;
 ring.style.strokeDasharray = C;
 ring.style.strokeDashoffset = C;
 var glow = document.getElementById("glow");
+var pw = document.getElementById("pw");
+var pg = document.getElementById("pg");
+pw.setAttribute("stroke-dasharray", C);
+pg.setAttribute("stroke-dasharray", C);
+pw.setAttribute("stroke-dashoffset", C);
+pg.setAttribute("stroke-dashoffset", C);
 glow.setAttribute("stroke-dasharray", C);
 
 var realSpeed = 0;   // speed from GPS (km/h)
@@ -78,6 +89,12 @@ var stepTime = 0;
 var toastTimer;
 var ringFrac = 0;
 var simulating = false;
+// power meter: white = speeding up (gas), green = slowing down
+var accel = 0;      // km/h per second, from speed changes
+var pPrevSpeed = 0;
+var pPrevTime = 0;
+var pwFrac = 0;
+var pgFrac = 0;
 // launch control
 var launchState = "ready"; // ready, running, done
 var launchPeak = 0;
@@ -162,6 +179,21 @@ function frame(now) {
   ringFrac += (goal - ringFrac) * Math.min(1, dt / 250);
   ring.style.strokeDashoffset = C * (1 - ringFrac);
   // glow: none when slow, bright neon near the limit
+  // power meter arcs (each can fill half the circle)
+  var pwGoal = 0, pgGoal = 0;
+  if (mode == "power") {
+    if (accel > 0.5) pwGoal = Math.min(accel / 25, 1) * 0.5;   // ~25 km/h/s = full gas
+    if (accel < -0.5) pgGoal = Math.min(-accel / 30, 1) * 0.5; // ~30 km/h/s = hard braking
+  }
+  pwFrac += (pwGoal - pwFrac) * Math.min(1, dt / 200);
+  pgFrac += (pgGoal - pgFrac) * Math.min(1, dt / 200);
+  pw.setAttribute("stroke-dashoffset", C * (1 - pwFrac));
+  pg.setAttribute("stroke-dashoffset", C * (1 - pgFrac));
+  pw.setAttribute("opacity", mode == "power" ? 1 : 0);
+  pg.setAttribute("opacity", mode == "power" ? 1 : 0);
+  if (mode == "power") goal = 0;
+  ring.setAttribute("opacity", mode == "power" ? 0 : 1);
+
   var g = ringFrac * ringFrac;
   var col = (mode == "launch") ? "#ff6a00" : "#fff";
   ring.setAttribute("stroke", col);
@@ -201,6 +233,16 @@ function updateLaunch(speed, time) {
   if (launchState == "done" && speed < 1) launchState = "ready";
 }
 
+function updatePower(speed, time) {
+  var secs = (time - pPrevTime) / 1000;
+  if (pPrevTime && secs > 0.05 && secs < 5) {
+    var a = (speed - pPrevSpeed) / secs;
+    accel = accel * 0.4 + a * 0.6; // smooth out GPS noise a bit
+  }
+  pPrevSpeed = speed;
+  pPrevTime = time;
+}
+
 function updateSprint(speed, time) {
   if (sprintState == "ready" && prevSpeed < 1 && speed >= 1) {
     // estimate the moment we left 0
@@ -233,6 +275,7 @@ function startApp() {
     if (Math.round(realSpeed) > topSpeed) topSpeed = Math.round(realSpeed);
     if (mode == "sprint") updateSprint(realSpeed, pos.timestamp);
     if (mode == "launch") updateLaunch(realSpeed, pos.timestamp);
+    updatePower(realSpeed, pos.timestamp);
   }, function (err) {
     document.getElementById("msg").textContent = "Allow location to see speed";
   }, { enableHighAccuracy: true, maximumAge: 0 });
@@ -284,6 +327,7 @@ function setMode(m, t) {
   document.getElementById("mSprint").className = (m == "sprint" && target == 100) ? "on" : "";
   document.getElementById("mSprint50").className = (m == "sprint" && target == 50) ? "on" : "";
   document.getElementById("mLaunch").className = (m == "launch") ? "on" : "";
+  document.getElementById("mPower").className = (m == "power") ? "on" : "";
   document.getElementById("pill").classList.toggle("show", m == "launch");
   launchState = "ready";
   launchPeak = 0;
@@ -294,7 +338,7 @@ function setMode(m, t) {
   prevSpeed = realSpeed;
   prevTime = Date.now();
   document.getElementById("menu").classList.remove("show");
-  toast(m == "sprint" ? "0-" + target + " mode: stop, then go" : m == "launch" ? "Launch control" : "Default mode");
+  toast(m == "sprint" ? "0-" + target + " mode: stop, then go" : m == "launch" ? "Launch control" : m == "power" ? "Power meter" : "Default mode");
 }
 document.getElementById("mDefault").onclick = function () { setMode("default"); };
 document.getElementById("mSprint").onclick = function () { setMode("sprint", 100); };
@@ -330,6 +374,7 @@ function toggleTest() {
       realSpeed = simSpeed((Date.now() - simStart) / 1000);
       if (mode == "sprint") updateSprint(realSpeed, Date.now());
       if (mode == "launch") updateLaunch(realSpeed, Date.now());
+      updatePower(realSpeed, Date.now());
     }, 250);
     toast("Test drive on");
   } else {
@@ -338,6 +383,7 @@ function toggleTest() {
   }
 }
 document.getElementById("mTest").onclick = toggleTest;
+document.getElementById("mPower").onclick = function () { setMode("power"); };
 document.getElementById("mLaunch").onclick = function () { setMode("launch"); };
 document.getElementById("mClose").onclick = function () {
   document.getElementById("menu").classList.remove("show");
