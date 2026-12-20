@@ -17,7 +17,8 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
 #msg{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:14px;opacity:.5}
 #toast{position:fixed;top:calc(40px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(255,255,255,.12);padding:14px 22px;border-radius:14px;font-size:18px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
 #toast.show{opacity:1}
-#pill{position:fixed;top:calc(28px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#f5c518;color:#000;font-weight:700;font-size:15px;padding:7px 16px;border-radius:999px;display:none;white-space:nowrap}
+#aura{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 50%,rgba(255,110,0,.55),rgba(255,60,0,.18) 45%,transparent 70%)}
+#pill{position:fixed;top:calc(28px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#ff6a00;color:#000;font-weight:700;font-size:15px;padding:7px 16px;border-radius:999px;display:none;white-space:nowrap}
 #pill.show{display:block}
 #bar{width:min(50vw,220px);height:4px;background:#222;border-radius:4px;margin:12px auto 0;overflow:hidden;display:none}
 #bar i{display:block;height:100%;width:0;background:#f5c518}
@@ -32,6 +33,7 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
 </style>
 </head>
 <body>
+<div id="aura"></div>
 <div id="wrap">
   <svg viewBox="0 0 200 200">
     <circle cx="100" cy="100" r="90" fill="none" stroke="#1a1a1a" stroke-width="3"/>
@@ -77,7 +79,8 @@ var toastTimer;
 var ringFrac = 0;
 var simulating = false;
 // launch control
-var launchState = "prep"; // prep, ready, running, done
+var launchState = "ready"; // ready, running, done
+var launchPeak = 0;
 var prepStart = 0;
 var launchStart = 0;
 var split50 = 0;
@@ -130,12 +133,12 @@ function frame(now) {
 
   var bar = document.getElementById("bar");
   var splits = document.getElementById("splits");
-  bar.style.display = (mode == "launch" && launchState == "prep") ? "block" : "none";
+  bar.style.display = "none";
   if (mode != "launch") splits.textContent = "";
 
   if (mode == "launch") {
     drawLaunch(big, sub, splits);
-    goal = (launchState == "done") ? 1 : Math.min(realSpeed / 100, 1);
+    goal = Math.min((launchState == "done" ? launchPeak : realSpeed) / 150, 1);
   } else if (mode != "sprint") {
     big.textContent = shown;
     sub.textContent = "";
@@ -160,6 +163,11 @@ function frame(now) {
   ring.style.strokeDashoffset = C * (1 - ringFrac);
   // glow: none when slow, bright neon near the limit
   var g = ringFrac * ringFrac;
+  var col = (mode == "launch") ? "#ff6a00" : "#fff";
+  ring.setAttribute("stroke", col);
+  glow.setAttribute("stroke", col);
+  document.getElementById("aura").style.opacity = (mode == "launch") ? (0.15 + ringFrac * 0.85).toFixed(2) : 0;
+  if (mode == "launch") g = Math.max(g, 0.35);
   glow.setAttribute("stroke-dashoffset", C * (1 - ringFrac));
   glow.setAttribute("opacity", (g * 0.9).toFixed(2));
   glow.setAttribute("stroke-width", (4 + g * 8).toFixed(1));
@@ -167,54 +175,30 @@ function frame(now) {
 }
 
 function drawLaunch(big, sub, splits) {
-  if (launchState == "prep") {
-    // fake "conditioning" bar, 3 seconds
-    var p = Math.min((Date.now() - prepStart) / 3000, 1);
-    document.querySelector("#bar i").style.width = (p * 100) + "%";
-    big.textContent = "0.00";
-    sub.textContent = "Preparing " + Math.round(p * 100) + "%";
-    splits.textContent = "";
-    if (p >= 1 && realSpeed < 1) launchState = "ready";
-  } else if (launchState == "ready") {
-    big.textContent = "0.00";
+  if (launchState == "ready") {
+    big.textContent = shown;
     sub.textContent = "Ready to launch";
-    splits.textContent = launchTime ? "Last " + launchTime.toFixed(2) + " s" : "";
   } else if (launchState == "running") {
-    big.textContent = ((Date.now() - launchStart) / 1000).toFixed(2);
-    sub.textContent = shown + " km/h";
-    splits.textContent = split50 ? "0-50  " + split50.toFixed(2) + " s" : "";
+    big.textContent = shown;
+    sub.textContent = "";
   } else {
-    big.textContent = launchTime.toFixed(2);
-    sub.textContent = (launchBest == launchTime) ? "Best!" : "Best " + launchBest.toFixed(2) + " s";
-    splits.textContent = "0-50  " + split50.toFixed(2) + " s";
+    // slowing down: freeze on the highest speed
+    big.textContent = launchPeak;
+    sub.textContent = "Peak";
   }
-}
-
-function crossTime(level, speed, time) {
-  // estimate the exact moment we passed a speed between two GPS readings
-  return lPrevTime + (time - lPrevTime) * ((level - lPrevSpeed) / (speed - lPrevSpeed));
+  splits.textContent = "";
 }
 
 function updateLaunch(speed, time) {
-  if (launchState == "ready" && lPrevSpeed < 1 && speed >= 1) {
-    launchStart = crossTime(1, speed, time);
-    split50 = 0;
+  if (launchState == "ready" && speed >= 3) {
+    launchPeak = 0;
     launchState = "running";
-  } else if (launchState == "running") {
-    if (!split50 && speed >= 50) split50 = (crossTime(50, speed, time) - launchStart) / 1000;
-    if (speed >= 100) {
-      launchTime = (crossTime(100, speed, time) - launchStart) / 1000;
-      if (!launchBest || launchTime < launchBest) launchBest = launchTime;
-      launchState = "done";
-    } else if (speed < 1) {
-      launchState = "ready";
-    }
-  } else if (launchState == "done" && speed < 1) {
-    prepStart = Date.now();
-    launchState = "prep";
   }
-  lPrevSpeed = speed;
-  lPrevTime = time;
+  if (launchState == "running") {
+    if (Math.round(speed) > launchPeak) launchPeak = Math.round(speed);
+    if (speed < launchPeak - 3) launchState = "done"; // you started slowing down
+  }
+  if (launchState == "done" && speed < 1) launchState = "ready";
 }
 
 function updateSprint(speed, time) {
@@ -301,8 +285,8 @@ function setMode(m, t) {
   document.getElementById("mSprint50").className = (m == "sprint" && target == 50) ? "on" : "";
   document.getElementById("mLaunch").className = (m == "launch") ? "on" : "";
   document.getElementById("pill").classList.toggle("show", m == "launch");
-  launchState = "prep";
-  prepStart = Date.now();
+  launchState = "ready";
+  launchPeak = 0;
   lPrevSpeed = realSpeed;
   lPrevTime = Date.now();
   document.getElementById("sub").textContent = "";
