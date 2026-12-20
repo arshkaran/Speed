@@ -43,6 +43,7 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
     <button id="mDefault" class="on">Default</button>
     <button id="mSprint50">0-50 timer</button>
     <button id="mSprint">0-100 timer</button>
+    <button id="mTest">Test drive: off</button>
     <button id="mClose">Close</button>
   </div>
 </div>
@@ -62,6 +63,9 @@ var lastFrame = 0;
 var stepTime = 0;
 var toastTimer;
 var ringFrac = 0;
+var simulating = false;
+var simTimer;
+var simStart = 0;
 var topSpeed = 0;
 var wakeLock = null;
 var touchStartTime = 0;
@@ -125,6 +129,11 @@ function frame(now) {
   // ring glides smoothly toward its goal instead of jumping
   ringFrac += (goal - ringFrac) * Math.min(1, dt / 250);
   ring.style.strokeDashoffset = C * (1 - ringFrac);
+  // glow: none when slow, bright neon near the limit
+  var g = ringFrac * ringFrac;
+  ring.style.filter = g > 0.01
+    ? "drop-shadow(0 0 " + (2 + g * 8).toFixed(1) + "px rgba(255,255,255," + (g * 0.9).toFixed(2) + "))"
+    : "none";
   requestAnimationFrame(frame);
 }
 
@@ -153,6 +162,7 @@ function startApp() {
     return;
   }
   navigator.geolocation.watchPosition(function (pos) {
+    if (simulating) return; // test drive is running
     var s = pos.coords.speed; // metres per second
     realSpeed = (s == null || s < 0) ? 0 : s * 3.6;
     document.getElementById("msg").textContent = "";
@@ -218,6 +228,35 @@ function setMode(m, t) {
 document.getElementById("mDefault").onclick = function () { setMode("default"); };
 document.getElementById("mSprint").onclick = function () { setMode("sprint", 100); };
 document.getElementById("mSprint50").onclick = function () { setMode("sprint", 50); };
+// Test drive: fake speed so you can try the app without driving
+function simSpeed(t) {
+  // one loop = 35 s: stand still, accelerate hard, cruise, brake
+  t = t % 35;
+  if (t < 4) return 0;
+  if (t < 14) { var x = (t - 4) / 10; return 140 * (1 - Math.pow(1 - x, 2)); }
+  if (t < 24) return 140 + Math.sin(t * 2) * 2;
+  if (t < 32) return 140 * (1 - (t - 24) / 8);
+  return 0;
+}
+function toggleTest() {
+  simulating = !simulating;
+  document.getElementById("mTest").textContent = "Test drive: " + (simulating ? "on" : "off");
+  document.getElementById("mTest").className = simulating ? "on" : "";
+  document.getElementById("menu").classList.remove("show");
+  clearInterval(simTimer);
+  if (simulating) {
+    simStart = Date.now();
+    simTimer = setInterval(function () {
+      realSpeed = simSpeed((Date.now() - simStart) / 1000);
+      if (mode == "sprint") updateSprint(realSpeed, Date.now());
+    }, 250);
+    toast("Test drive on");
+  } else {
+    realSpeed = 0;
+    toast("Test drive off");
+  }
+}
+document.getElementById("mTest").onclick = toggleTest;
 document.getElementById("mClose").onclick = function () {
   document.getElementById("menu").classList.remove("show");
 };
