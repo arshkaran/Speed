@@ -10,7 +10,7 @@
 <style>
 html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-system,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
 #wrap{position:fixed;inset:0;display:grid;place-items:center}
-svg{width:min(86vw,86vh);height:min(86vw,86vh)}
+svg{width:min(86vw,86vh);height:min(86vw,86vh);overflow:visible}
 #num{position:absolute;text-align:center}
 #v{font-size:min(28vw,28vh);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 #sub{font-size:min(6vw,6vh);opacity:.7;margin-top:8px;font-variant-numeric:tabular-nums;min-height:1.2em}
@@ -37,7 +37,7 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
 <div id="wrap">
   <svg viewBox="0 0 200 200">
     <circle cx="100" cy="100" r="90" fill="none" stroke="#1a1a1a" stroke-width="3"/>
-    <defs><filter id="blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+    <defs><filter id="blur" filterUnits="userSpaceOnUse" x="-40" y="-40" width="280" height="280"><feGaussianBlur stdDeviation="5"/></filter></defs>
     <circle id="glow" cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-width="8"
       stroke-linecap="round" transform="rotate(-90 100 100)" filter="url(#blur)" opacity="0"/>
     <circle id="pw" cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-width="4"
@@ -179,19 +179,17 @@ function frame(now) {
   ringFrac += (goal - ringFrac) * Math.min(1, dt / 250);
   ring.style.strokeDashoffset = C * (1 - ringFrac);
   // glow: none when slow, bright neon near the limit
-  // power meter arcs (each can fill half the circle)
-  var pwGoal = 0, pgGoal = 0;
+  // power meter: one signed value, so white and green never show together
+  var pGoal = 0;
   if (mode == "power") {
-    if (accel > 0.5) pwGoal = Math.min(accel / 25, 1) * 0.5;   // ~25 km/h/s = full gas
-    if (accel < -0.5) pgGoal = Math.min(-accel / 30, 1) * 0.5; // ~30 km/h/s = hard braking
+    if (accel > 0.5) pGoal = Math.min(accel / 25, 1) * 0.5;      // ~25 km/h/s = full gas
+    if (accel < -0.5) pGoal = -Math.min(-accel / 30, 1) * 0.5;   // ~30 km/h/s = hard braking
   }
-  pwFrac += (pwGoal - pwFrac) * Math.min(1, dt / 200);
-  pgFrac += (pgGoal - pgFrac) * Math.min(1, dt / 200);
-  pw.setAttribute("stroke-dashoffset", C * (1 - pwFrac));
-  pg.setAttribute("stroke-dashoffset", C * (1 - pgFrac));
+  pwFrac += (pGoal - pwFrac) * Math.min(1, dt / 200);
+  pw.setAttribute("stroke-dashoffset", C * (1 - Math.max(pwFrac, 0)));
+  pg.setAttribute("stroke-dashoffset", C * (1 - Math.max(-pwFrac, 0)));
   pw.setAttribute("opacity", mode == "power" ? 1 : 0);
   pg.setAttribute("opacity", mode == "power" ? 1 : 0);
-  if (mode == "power") goal = 0;
   ring.setAttribute("opacity", mode == "power" ? 0 : 1);
 
   var g = ringFrac * ringFrac;
@@ -201,7 +199,7 @@ function frame(now) {
   document.getElementById("aura").style.opacity = (mode == "launch") ? (0.15 + ringFrac * 0.85).toFixed(2) : 0;
   if (mode == "launch") g = Math.max(g, 0.35);
   glow.setAttribute("stroke-dashoffset", C * (1 - ringFrac));
-  glow.setAttribute("opacity", (g * 0.9).toFixed(2));
+  glow.setAttribute("opacity", mode == "power" ? 0 : (g * 0.9).toFixed(2));
   glow.setAttribute("stroke-width", (4 + g * 8).toFixed(1));
   requestAnimationFrame(frame);
 }
