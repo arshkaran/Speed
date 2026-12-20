@@ -330,7 +330,7 @@ function simSpeed(t) {
 function simLaunch(t) {
   t = t % 25;
   if (t < 6) return 0;                       // wait for "Ready to launch"
-  if (t < 12) return 200 * (1 - Math.exp(-(t - 6) / 4.3)) + (t - 6) * 3; // hard launch
+  if (t < 12) return 200 * (1 - Math.exp(-(t - 6) / 5.05)); // hard launch
   if (t < 20) return Math.max(0, 140 * (1 - (t - 12) / 8)); // brake
   return 0;
 }
