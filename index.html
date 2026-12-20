@@ -317,12 +317,21 @@ document.getElementById("mSprint").onclick = function () { setMode("sprint", 100
 document.getElementById("mSprint50").onclick = function () { setMode("sprint", 50); };
 // Test drive: fake speed so you can try the app without driving
 function simSpeed(t) {
+  if (mode == "launch") return simLaunch(t);
   // one loop = 35 s: stand still, accelerate hard, cruise, brake
   t = t % 35;
   if (t < 4) return 0;
   if (t < 14) { var x = (t - 4) / 10; return 140 * (1 - Math.pow(1 - x, 2)); }
   if (t < 24) return 140 + Math.sin(t * 2) * 2;
   if (t < 32) return 140 * (1 - (t - 24) / 8);
+  return 0;
+}
+// Launch test: like a Model Y Performance, about 3.5 s to 100
+function simLaunch(t) {
+  t = t % 25;
+  if (t < 6) return 0;                       // wait for "Ready to launch"
+  if (t < 12) return 200 * (1 - Math.exp(-(t - 6) / 4.3)) + (t - 6) * 3; // hard launch
+  if (t < 20) return Math.max(0, 140 * (1 - (t - 12) / 8)); // brake
   return 0;
 }
 function toggleTest() {
