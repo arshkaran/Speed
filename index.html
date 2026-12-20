@@ -46,7 +46,6 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
     <button id="mClose">Close</button>
   </div>
 </div>
-<button id="start">Tap to start</button>
 <script>
 var MAXES = [60, 120, 200];
 var maxIndex = 2;
@@ -148,8 +147,7 @@ function updateSprint(speed, time) {
   prevTime = time;
 }
 
-document.getElementById("start").onclick = function () {
-  this.remove();
+function startApp() {
   if (!navigator.geolocation) {
     document.getElementById("msg").textContent = "No GPS available";
     return;
@@ -165,7 +163,12 @@ document.getElementById("start").onclick = function () {
   }, { enableHighAccuracy: true, maximumAge: 0 });
   requestAnimationFrame(frame);
   keepScreenOn();
-};
+}
+startApp();
+// some iPhones only allow screen-stays-on after a touch
+document.addEventListener("touchstart", function () {
+  if (!wakeLock || wakeLock.released) keepScreenOn();
+});
 
 // Screen stays on while the app is open
 function keepScreenOn() {
