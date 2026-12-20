@@ -30,6 +30,9 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh)}
 <div id="wrap">
   <svg viewBox="0 0 200 200">
     <circle cx="100" cy="100" r="90" fill="none" stroke="#1a1a1a" stroke-width="3"/>
+    <defs><filter id="blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+    <circle id="glow" cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-width="8"
+      stroke-linecap="round" transform="rotate(-90 100 100)" filter="url(#blur)" opacity="0"/>
     <circle id="ring" cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-width="3"
       stroke-linecap="round" transform="rotate(-90 100 100)"/>
   </svg>
@@ -56,6 +59,8 @@ var ring = document.getElementById("ring");
 var C = 2 * Math.PI * 90;
 ring.style.strokeDasharray = C;
 ring.style.strokeDashoffset = C;
+var glow = document.getElementById("glow");
+glow.setAttribute("stroke-dasharray", C);
 
 var realSpeed = 0;   // speed from GPS (km/h)
 var shown = 0;       // number on screen, moves 1 by 1
@@ -131,9 +136,9 @@ function frame(now) {
   ring.style.strokeDashoffset = C * (1 - ringFrac);
   // glow: none when slow, bright neon near the limit
   var g = ringFrac * ringFrac;
-  ring.style.filter = g > 0.01
-    ? "drop-shadow(0 0 " + (2 + g * 8).toFixed(1) + "px rgba(255,255,255," + (g * 0.9).toFixed(2) + "))"
-    : "none";
+  glow.setAttribute("stroke-dashoffset", C * (1 - ringFrac));
+  glow.setAttribute("opacity", (g * 0.9).toFixed(2));
+  glow.setAttribute("stroke-width", (4 + g * 8).toFixed(1));
   requestAnimationFrame(frame);
 }
 
