@@ -12,6 +12,7 @@ html,body{margin:0;height:100%;background:#000;color:#fff;font-family:-apple-sys
 #wrap{position:fixed;inset:0;display:grid;place-items:center}
 svg{width:min(86vw,86vh);height:min(86vw,86vh);overflow:visible}
 #num{position:absolute;text-align:center}
+#below{position:absolute;top:100%;left:50%;transform:translateX(-50%);width:80vw}
 #v{font-size:min(28vw,28vh);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 #sub{font-size:min(6vw,6vh);opacity:.7;margin-top:8px;font-variant-numeric:tabular-nums;min-height:1.2em}
 #msg{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:14px;opacity:.5}
@@ -47,7 +48,7 @@ svg{width:min(86vw,86vh);height:min(86vw,86vh);overflow:visible}
     <circle id="ring" cx="100" cy="100" r="90" fill="none" stroke="#fff" stroke-width="3"
       stroke-linecap="round" transform="rotate(-90 100 100)"/>
   </svg>
-  <div id="num"><div id="v">0</div><div id="sub"></div><div id="bar"><i></i></div><div id="splits"></div></div>
+  <div id="num"><div id="v">0</div><div id="below"><div id="sub"></div><div id="bar"><i></i></div><div id="splits"></div></div></div>
 </div>
 <div id="pill">&#9650; Launch control</div>
 <div id="msg"></div>
@@ -135,7 +136,7 @@ function frame(now) {
   var target = Math.round(realSpeed);
   var gap = Math.abs(target - shown);
   if (gap > 0) {
-    var perStep = Math.max(25, Math.min(120, 600 / gap)); // ms per 1 km/h
+    var perStep = Math.max(8, Math.min(50, 300 / gap)); // ms per 1 km/h, catches up in ~0.3 s
     stepTime += dt;
     while (stepTime >= perStep && shown != target) {
       shown += (target > shown) ? 1 : -1;
@@ -176,7 +177,7 @@ function frame(now) {
     goal = 1;
   }
   // ring glides smoothly toward its goal instead of jumping
-  ringFrac += (goal - ringFrac) * Math.min(1, dt / 250);
+  ringFrac += (goal - ringFrac) * Math.min(1, dt / 120);
   ring.style.strokeDashoffset = C * (1 - ringFrac);
   // glow: none when slow, bright neon near the limit
   // power meter: one signed value, so white and green never show together
