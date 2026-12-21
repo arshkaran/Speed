@@ -90,6 +90,15 @@ var stepTime = 0;
 var toastTimer;
 var ringFrac = 0;
 var simulating = false;
+// fast mode: predict speed between GPS updates
+var fixSpeed = 0;     // km/h from last GPS fix
+var fixTime = 0;      // when that fix arrived (ms)
+var fixAcc = 0;       // km/h per second from the last two fixes
+var fwd = [0, 0, 0];  // learned "forward" direction of the phone in the car
+var fwdFits = 0;      // how many times we trained it
+var accSum = [0, 0, 0], accN = 0;
+var motionDelta = 0;  // km/h gained/lost since last fix, from the motion sensor
+var lastMotion = 0;
 // power meter: white = speeding up (gas), green = slowing down
 var accel = 0;      // km/h per second, from speed changes
 var pPrevSpeed = 0;
@@ -133,6 +142,7 @@ function frame(now) {
   if (lastFrame == 0) lastFrame = now;
   var dt = now - lastFrame;
   lastFrame = now;
+  if (!simulating && fixTime) realSpeed = predictSpeed();
   var target = Math.round(realSpeed);
   var gap = Math.abs(target - shown);
   if (gap > 0) {
@@ -232,6 +242,60 @@ function updateLaunch(speed, time) {
   if (launchState == "done" && speed < 1) launchState = "ready";
 }
 
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+function onFix(speed, time) {
+  var secs = (time - fixTime) / 1000;
+  if (fixTime && secs > 0.2 && secs < 3) {
+    var gpsAcc = (speed - fixSpeed) / 3.6 / secs; // m/s2 according to GPS
+    fixAcc = (speed - fixSpeed) / secs;
+    if (accN > 5) {
+      // teach the app which way the phone faces in the car
+      var m = [accSum[0] / accN, accSum[1] / accN, accSum[2] / accN];
+      var err = gpsAcc - dot(fwd, m);
+      var k = 0.3 * err / (dot(m, m) + 0.05);
+      fwd = [fwd[0] + k * m[0], fwd[1] + k * m[1], fwd[2] + k * m[2]];
+      if (Math.abs(gpsAcc) > 0.5) fwdFits++;
+    }
+  } else {
+    fixAcc = 0;
+  }
+  fixSpeed = speed;
+  fixTime = time;
+  accSum = [0, 0, 0]; accN = 0;
+  motionDelta = 0;
+}
+
+function predictSpeed() {
+  var since = (Date.now() - fixTime) / 1000;
+  if (!fixTime || since > 1.5) return fixSpeed;         // no fresh GPS: just hold
+  var guess;
+  if (fwdFits >= 4) guess = fixSpeed + motionDelta;     // motion sensor knows the direction
+  else guess = fixSpeed + fixAcc * since;               // keep the trend going
+  if (fixSpeed < 1 && guess < 3) guess = 0;             // standing still
+  return Math.max(0, guess);
+}
+
+window.addEventListener("devicemotion", function (e) {
+  var a = e.acceleration;
+  if (!a || a.x == null) return;
+  var now = Date.now();
+  var v = [a.x, a.y, a.z];
+  accSum[0] += v[0]; accSum[1] += v[1]; accSum[2] += v[2]; accN++;
+  if (lastMotion) {
+    var dt = Math.min((now - lastMotion) / 1000, 0.1);
+    motionDelta += dot(fwd, v) * dt * 3.6;
+  }
+  lastMotion = now;
+});
+
+function askMotion() {
+  if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) {
+    DeviceMotionEvent.requestPermission().catch(function () {});
+  }
+}
+document.addEventListener("touchend", askMotion, { once: true });
+
 function updatePower(speed, time) {
   var secs = (time - pPrevTime) / 1000;
   if (pPrevTime && secs > 0.05 && secs < 5) {
@@ -269,7 +333,9 @@ function startApp() {
   navigator.geolocation.watchPosition(function (pos) {
     if (simulating) return; // test drive is running
     var s = pos.coords.speed; // metres per second
-    realSpeed = (s == null || s < 0) ? 0 : s * 3.6;
+    var gps = (s == null || s < 0) ? 0 : s * 3.6;
+    onFix(gps, Date.now());
+    realSpeed = gps;
     document.getElementById("msg").textContent = "";
     if (Math.round(realSpeed) > topSpeed) topSpeed = Math.round(realSpeed);
     if (mode == "sprint") updateSprint(realSpeed, pos.timestamp);
